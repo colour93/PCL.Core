@@ -12,4 +12,9 @@ public record ETPeerInfo
     [JsonPropertyName("loss_rate")] public required string Loss { get; init; }
     [JsonPropertyName("nat_type")] public required string NatType { get; init; }
     [JsonPropertyName("version")] public required string ETVersion { get; init; }
+    [JsonPropertyName("tunnel_proto")] public required string TunnelProto { get; init; }
+    [JsonPropertyName("rx_bytes")] public required string RxBytes { get; init; }
+    [JsonPropertyName("tx_bytes")] public required string TxBytes { get; init; }
+    [JsonPropertyName("cidr")] public required string Cidr { get; init; }
+    [JsonPropertyName("id")] public required string Id { get; init; }
 }

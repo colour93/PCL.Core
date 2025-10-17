@@ -59,7 +59,7 @@ public static class ETController
             // 大厅信息
             var name = TargetLobby.NetworkName;
             var secret = TargetLobby.NetworkSecret;
-            
+
             switch (TargetLobby.Type)
             {
                 case LobbyType.PCLCE:
@@ -68,6 +68,8 @@ public static class ETController
                     break;
                 case LobbyType.Terracotta:
                     name = "terracotta-mc-" + name;
+                    break;
+                case LobbyType.Direct:
                     break;
                 default:
                     throw new NotSupportedException("不支持的大厅类型: " + TargetLobby.Type);
@@ -79,7 +81,17 @@ public static class ETController
             arguments.Add("relay-network-whitelist", name);
             arguments.Add("private-mode", "true");
             // 网络参数
-            if (isHost)
+            if (TargetLobby.Type == LobbyType.Direct)
+            {
+                LogWrapper.Info("Link", $"直连模式，EasyTier 网络名称: {name}");
+                arguments.AddFlag("d");
+
+                JoinerLocalPort = NetworkHelper.NewTcpPort();
+                LogWrapper.Info("Link", $"ET 端口转发: 远程 {TargetLobby.Port} -> 本地 {JoinerLocalPort}");
+                arguments.Add("port-forward", $"tcp://127.0.0.1:{JoinerLocalPort}/{TargetLobby.Ip}:{TargetLobby.Port}");
+                arguments.Add("port-forward", $"udp://127.0.0.1:{JoinerLocalPort}/{TargetLobby.Ip}:{TargetLobby.Port}");
+            }
+            else if (isHost)
             {
                 LogWrapper.Info("Link", $"本机作为创建者创建大厅，EasyTier 网络名称: {name}");
                 arguments.Add("i", "10.114.51.41");
@@ -92,7 +104,7 @@ public static class ETController
                 arguments.AddFlag("d");
                 arguments.Add("tcp-whitelist", "0");
                 arguments.Add("udp-whitelist", "0");
-                
+
                 JoinerLocalPort = NetworkHelper.NewTcpPort();
                 LogWrapper.Info("Link", $"ET 端口转发: 远程 {TargetLobby.Port} -> 本地 {JoinerLocalPort}");
                 arguments.Add("port-forward", $"tcp://127.0.0.1:{JoinerLocalPort}/{TargetLobby.Ip}:{TargetLobby.Port}");
@@ -118,13 +130,47 @@ public static class ETController
                     LogWrapper.Warn("Link", $"无效的自定义节点 URL: {node}");
                 }
             }
-            foreach (var relay in
-                from relay in relays
-                let serverType = Config.Link.ServerType
-                where (relay.Type == ETRelayType.Selfhosted && serverType != 2) || (relay.Type == ETRelayType.Community && serverType == 1) || relay.Type == ETRelayType.Custom
-                select relay)
+
+            // Direct 模式：仅使用用户指定的节点地址
+            if (TargetLobby.Type == LobbyType.Direct)
             {
-                arguments.Add("p", relay.Url);
+                if (!string.IsNullOrWhiteSpace(TargetLobby.DirectNodeAddress))
+                {
+                    LogWrapper.Info("Link", $"[Direct Mode] 使用指定节点地址: {TargetLobby.DirectNodeAddress}");
+                    arguments.Add("p", TargetLobby.DirectNodeAddress);
+                }
+                else
+                {
+                    LogWrapper.Warn("Link", "[Direct Mode] DirectNodeAddress 为空，将使用全局 relay 配置");
+                    // 如果没有指定节点地址，则使用全局 relay 配置作为备选
+                    foreach (var relay in
+                        from relay in relays
+                        let serverType = Config.Link.ServerType
+                        where (relay.Type == ETRelayType.Selfhosted && serverType != 2) || (relay.Type == ETRelayType.Community && serverType == 1) || relay.Type == ETRelayType.Custom
+                        select relay)
+                    {
+                        arguments.Add("p", relay.Url);
+                    }
+                }
+            }
+            else
+            {
+                // Lobby 模式：使用全局 relay 配置
+                foreach (var relay in
+                    from relay in relays
+                    let serverType = Config.Link.ServerType
+                    where (relay.Type == ETRelayType.Selfhosted && serverType != 2) || (relay.Type == ETRelayType.Community && serverType == 1) || relay.Type == ETRelayType.Custom
+                    select relay)
+                {
+                    arguments.Add("p", relay.Url);
+                }
+
+                // 数据流代理设置
+                arguments.AddFlag("enable-quic-proxy");
+                arguments.AddFlag("enable-kcp-proxy");
+                arguments.AddFlag("use-smoltcp");
+                arguments.Add("encryption-algorithm", "chacha20");
+                arguments.Add("compression", "zstd");
             }
 
             // 中继行为设置
@@ -133,20 +179,14 @@ public static class ETController
                 arguments.AddFlag("disable-p2p");
             }
 
-            // 数据流代理设置
-            arguments.AddFlag("enable-quic-proxy");
-            arguments.AddFlag("enable-kcp-proxy");
-            arguments.AddFlag("use-smoltcp");
-            arguments.Add("encryption-algorithm", "chacha20");
+            // 用户名与其他参数
+            arguments.AddFlagIf(Config.Link.LatencyFirstMode, "latency-first");
+            arguments.AddFlag("multi-thread");
+            arguments.Add("machine-id", Identify.LaunchId);
+
             arguments.Add("default-protocol", Config.Link.ProtocolPreference.ToString().ToLower());
             arguments.AddFlagIf(!Config.Link.TryPunchSym, "disable-sym-hole-punching");
             arguments.AddFlagIf(!Config.Link.EnableIPv6, "disable-ipv6");
-
-            // 用户名与其他参数
-            arguments.AddFlagIf(Config.Link.LatencyFirstMode, "latency-first");
-            arguments.Add("compression", "zstd");
-            arguments.AddFlag("multi-thread");
-            arguments.Add("machine-id", Identify.LaunchId);
 
             // TODO: 等待玩家档案迁移以获取正在使用的档案名称
             var showName = "default";

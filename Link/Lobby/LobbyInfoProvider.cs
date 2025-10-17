@@ -34,13 +34,18 @@ public static class LobbyInfoProvider
         /// 目标游戏端口
         /// </summary>
         public required int Port { get; init; }
+        /// <summary>
+        /// 直连模式下，用户指定的 EasyTier 节点地址（可选）
+        /// </summary>
+        public string? DirectNodeAddress { get; init; }
     }
 
     public enum LobbyType
     {
         // ReSharper disable once InconsistentNaming
         PCLCE,
-        Terracotta
+        Terracotta,
+        Direct
     }
 
     /// <summary>

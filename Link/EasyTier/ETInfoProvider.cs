@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 
 using PCL.Core.IO;
 using PCL.Core.Logging;
+using PCL.Core.Utils.Exts;
 
 namespace PCL.Core.Link.EasyTier;
 // ReSharper disable InconsistentNaming, CompareOfFloatsByEqualityOperator
@@ -24,6 +25,8 @@ public enum ETConnectionType
 
 public class ETPlayerInfo
 {
+    #region 基础属性
+
     public required bool IsHost { get; init; }
     /// <summary>
     /// EasyTier 设置的原始主机名
@@ -33,6 +36,9 @@ public class ETPlayerInfo
     /// 显示的用户名，依次可能为自定义用户名、NAID 用户名
     /// </summary>
     public string? Username { get; init; }
+    /// <summary>
+    /// Minecraft 用户名
+    /// </summary>
     public string? McName { get; init; }
     /// <summary>
     /// 连接方式
@@ -46,11 +52,177 @@ public class ETPlayerInfo
     /// 丢包率 (%)
     /// </summary>
     public double Loss { get; init; }
+    /// <summary>
+    /// NAT 类型
+    /// </summary>
     public string? NatType { get; init; }
     /// <summary>
     /// 节点的 EasyTier 版本
     /// </summary>
     public string? ETVersion { get; init; }
+    /// <summary>
+    /// 节点 ID
+    /// </summary>
+    public string? NodeId { get; init; }
+    /// <summary>
+    /// 节点 IP 地址
+    /// </summary>
+    public string? Ipv4 { get; init; }
+    /// <summary>
+    /// 节点 CIDR
+    /// </summary>
+    public string? Cidr { get; init; }
+    /// <summary>
+    /// 隧道协议
+    /// </summary>
+    public string? TunnelProto { get; init; }
+    /// <summary>
+    /// 接收字节数
+    /// </summary>
+    public string? RxBytes { get; init; }
+    /// <summary>
+    /// 发送字节数
+    /// </summary>
+    public string? TxBytes { get; init; }
+
+    #endregion
+
+    #region 计算属性
+
+    /// <summary>
+    /// 是否为本地节点
+    /// </summary>
+    public bool IsLocal => Cost == ETConnectionType.Local;
+
+    /// <summary>
+    /// 是否为 P2P 连接
+    /// </summary>
+    public bool IsP2P => Cost == ETConnectionType.P2P;
+
+    /// <summary>
+    /// 是否为中继连接
+    /// </summary>
+    public bool IsRelay => Cost == ETConnectionType.Relay;
+
+    /// <summary>
+    /// 是否支持 UDP
+    /// </summary>
+    public bool SupportsUdp => TunnelProto?.Contains("udp", StringComparison.OrdinalIgnoreCase) ?? false;
+
+    /// <summary>
+    /// 是否支持 TCP
+    /// </summary>
+    public bool SupportsTcp => TunnelProto?.Contains("tcp", StringComparison.OrdinalIgnoreCase) ?? false;
+
+    /// <summary>
+    /// 是否支持 IPv6
+    /// </summary>
+    public bool SupportsIpv6 => TunnelProto?.Contains("tcp6", StringComparison.OrdinalIgnoreCase) ?? false;
+
+    /// <summary>
+    /// 连接质量评分 (1-3)
+    /// </summary>
+    public int ConnectionQuality
+    {
+        get
+        {
+            var quality = 3; // 默认最高分
+
+            // NAT 评估
+            if ((NatType?.ContainsF("OpenInternet", true) ?? false) || 
+                (NatType?.ContainsF("NoPAT", true) ?? false) || 
+                (NatType?.ContainsF("FullCone", true) ?? false))
+            {
+                // 最佳 NAT 类型，不扣分
+            }
+            else if ((NatType?.ContainsF("Restricted", true) ?? false) || 
+                     (NatType?.ContainsF("PortRestricted", true) ?? false))
+            {
+                quality -= 1;
+            }
+            else
+            {
+                quality -= 2;
+            }
+
+            // 延迟评估
+            if (Ping > 200)
+            {
+                quality -= 2;
+            }
+            else if (Ping > 100)
+            {
+                quality -= 1;
+            }
+
+            // 丢包评估
+            if (Loss > 0)
+            {
+                quality -= 1;
+            }
+
+            // 确保在有效范围内
+            return Math.Max(1, Math.Min(quality, 3));
+        }
+    }
+
+    /// <summary>
+    /// 获取显示名称
+    /// </summary>
+    public string DisplayName => Username ?? McName ?? Hostname;
+
+    #endregion
+
+    #region 帮助方法
+
+    /// <summary>
+    /// 获取连接类型的中文描述
+    /// </summary>
+    public string GetConnectionTypeDescription()
+    {
+        return Cost switch
+        {
+            ETConnectionType.Local => "本地",
+            ETConnectionType.P2P => "点对点",
+            ETConnectionType.Relay => "中继",
+            _ => "未知"
+        };
+    }
+
+    /// <summary>
+    /// 获取详细信息描述
+    /// </summary>
+    public string GetDetailedDescription()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"节点 ID：{NodeId}");
+        sb.AppendLine($"IP 地址：{Ipv4}");
+        sb.AppendLine($"延迟：{Ping}ms");
+        sb.AppendLine($"丢包率：{Loss}%");
+        sb.AppendLine($"连接方式：{GetConnectionTypeDescription()}");
+        sb.AppendLine($"NAT 类型：{NatType}");
+        sb.AppendLine($"隧道协议：{TunnelProto}");
+        sb.AppendLine($"接收：{RxBytes}");
+        sb.AppendLine($"发送：{TxBytes}");
+        sb.AppendLine($"EasyTier 版本：{ETVersion}");
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// 获取连接质量描述
+    /// </summary>
+    public string GetQualityDescription()
+    {
+        return ConnectionQuality switch
+        {
+            3 => "优秀",
+            2 => "良好",
+            1 => "一般",
+            _ => "未知"
+        };
+    }
+
+    #endregion
 }
 
 public static class ETInfoProvider
@@ -160,7 +332,13 @@ public static class ETInfoProvider
                     Ping = Math.Round(Convert.ToDouble(info.Ping != "-" ? info.Ping : "0")),
                     Loss = Math.Round(Convert.ToDouble(info.Loss != "-" ? info.Loss.Replace("%", "") : "0")),
                     NatType = info.NatType,
-                    ETVersion = info.ETVersion
+                    ETVersion = info.ETVersion,
+                    Ipv4 = info.Ipv4,
+                    Cidr = info.Cidr,
+                    TunnelProto = info.TunnelProto,
+                    RxBytes = info.RxBytes,
+                    TxBytes = info.TxBytes,
+                    NodeId = info.Id
                 };
                     
                 if (playerInfo.IsHost)

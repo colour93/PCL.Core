@@ -23,87 +23,96 @@ public static class LobbyController
     public static int Launch(bool isHost, string? playerName = null)
     {
         if (TargetLobby == null) { return 1; }
-        LogWrapper.Info("Link", "开始发送联机数据");
-        var servers = Config.Link.RelayServer;
-        var serverType = Config.Link.ServerType;
-        if (Config.Link.ServerType != 2)
+
+        // Direct 模式跳过数据上报（私有连接）
+        if (TargetLobby.Type != LobbyType.Direct)
         {
-            servers = (
-                from relay in ETRelay.RelayList
-                where (relay.Type == ETRelayType.Selfhosted && serverType != 2) || (relay.Type == ETRelayType.Community && serverType == 1)
-                select relay
-            ).Aggregate(servers, (current, relay) => current + $"{relay.Url};");
-        }
-        JsonObject data = new()
-        {
-            ["Tag"] = "Link",
-            ["Id"] = Identify.LaunchId,
-            ["NaidId"] = NaidProfile.Id,
-            ["NaidEmail"] = NaidProfile.Email,
-            ["NaidLastIp"] = NaidProfile.LastIp,
-            ["CustomName"] = Config.Link.Username,
-            ["NetworkName"] = TargetLobby.NetworkName,
-            ["Servers"] = servers,
-            ["IsHost"] = isHost
-        };
-        JsonObject sendData = new() { ["data"] = data };
-        try
-        {
-            HttpContent httpContent = new StringContent(sendData.ToJsonString(), Encoding.UTF8, "application/json");
-            var key = EnvironmentInterop.GetSecret("TelemetryKey");
-            if (key == null)
+            LogWrapper.Info("Link", "开始发送联机数据");
+            var servers = Config.Link.RelayServer;
+            var serverType = Config.Link.ServerType;
+            if (Config.Link.ServerType != 2)
             {
-                if (RequiresLogin)
-                {
-                    LogWrapper.Error("Link", "联机数据发送失败，未设置 TelemetryKey");
-                    return 1;
-                }
-                LogWrapper.Warn("Link", "联机数据发送失败，未设置 TelemetryKey，跳过发送");
+                servers = (
+                    from relay in ETRelay.RelayList
+                    where (relay.Type == ETRelayType.Selfhosted && serverType != 2) || (relay.Type == ETRelayType.Community && serverType == 1)
+                    select relay
+                ).Aggregate(servers, (current, relay) => current + $"{relay.Url};");
             }
-            else
+            JsonObject data = new()
             {
-                using var response = HttpRequestBuilder
-                    .Create("https://pcl2ce.pysio.online/post", HttpMethod.Post)
-                    .WithContent(httpContent)
-                    .WithAuthentication(key)
-                    .SendAsync().Result;
-                if (!response.IsSuccess)
+                ["Tag"] = "Link",
+                ["Id"] = Identify.LaunchId,
+                ["NaidId"] = NaidProfile.Id,
+                ["NaidEmail"] = NaidProfile.Email,
+                ["NaidLastIp"] = NaidProfile.LastIp,
+                ["CustomName"] = Config.Link.Username,
+                ["NetworkName"] = TargetLobby.NetworkName,
+                ["Servers"] = servers,
+                ["IsHost"] = isHost
+            };
+            JsonObject sendData = new() { ["data"] = data };
+            try
+            {
+                HttpContent httpContent = new StringContent(sendData.ToJsonString(), Encoding.UTF8, "application/json");
+                var key = EnvironmentInterop.GetSecret("TelemetryKey");
+                if (key == null)
                 {
                     if (RequiresLogin)
                     {
-                        LogWrapper.Error("Link", "联机数据发送失败，响应内容为空");
+                        LogWrapper.Error("Link", "联机数据发送失败，未设置 TelemetryKey");
                         return 1;
                     }
-                    LogWrapper.Warn("Link", "联机数据发送失败，响应内容为空，跳过发送");
+                    LogWrapper.Warn("Link", "联机数据发送失败，未设置 TelemetryKey，跳过发送");
                 }
                 else
                 {
-                    var result = response.AsStringAsync().Result;
-                    if (result.Contains("数据已成功保存"))
-                    {
-                        LogWrapper.Info("Link", "联机数据已发送");
-                    }
-                    else
+                    using var response = HttpRequestBuilder
+                        .Create("https://pcl2ce.pysio.online/post", HttpMethod.Post)
+                        .WithContent(httpContent)
+                        .WithAuthentication(key)
+                        .SendAsync().Result;
+                    if (!response.IsSuccess)
                     {
                         if (RequiresLogin)
                         {
-                            LogWrapper.Error("Link", "联机数据发送失败，响应内容: " + result);
+                            LogWrapper.Error("Link", "联机数据发送失败，响应内容为空");
                             return 1;
                         }
-                        LogWrapper.Warn("Link", "联机数据发送失败，跳过发送，响应内容: " + result);
+                        LogWrapper.Warn("Link", "联机数据发送失败，响应内容为空，跳过发送");
+                    }
+                    else
+                    {
+                        var result = response.AsStringAsync().Result;
+                        if (result.Contains("数据已成功保存"))
+                        {
+                            LogWrapper.Info("Link", "联机数据已发送");
+                        }
+                        else
+                        {
+                            if (RequiresLogin)
+                            {
+                                LogWrapper.Error("Link", "联机数据发送失败，响应内容: " + result);
+                                return 1;
+                            }
+                            LogWrapper.Warn("Link", "联机数据发送失败，跳过发送，响应内容: " + result);
+                        }
                     }
                 }
             }
-        }
-        catch (Exception ex)
-        {
-            if (RequiresLogin)
+            catch (Exception ex)
             {
-                LogWrapper.Error(ex, "Link",
-                    ex.Message.Contains("429") ? "联机数据发送失败，请求过于频繁" : "联机数据发送失败");
-                return 1;
+                if (RequiresLogin)
+                {
+                    LogWrapper.Error(ex, "Link",
+                        ex.Message.Contains("429") ? "联机数据发送失败，请求过于频繁" : "联机数据发送失败");
+                    return 1;
+                }
+                LogWrapper.Warn(ex, "Link", "联机数据发送失败，跳过发送");
             }
-            LogWrapper.Warn(ex, "Link", "联机数据发送失败，跳过发送");
+        }
+        else
+        {
+            LogWrapper.Info("Link", "[Direct] 直连模式，跳过数据上报");
         }
 
         var etResult = ETController.Launch(isHost, hostname: playerName);
@@ -111,7 +120,7 @@ public static class LobbyController
         {
             return 1;
         }
-            
+
         while (CheckETStatusAsync().GetAwaiter().GetResult() != 0)
         {
             Task.Delay(800).GetAwaiter().GetResult();
@@ -132,10 +141,10 @@ public static class LobbyController
         var tcpPortForForward = NetworkHelper.NewTcpPort();
         McForward = new TcpForward(IPAddress.Loopback, tcpPortForForward, IPAddress.Loopback,
             JoinerLocalPort);
-        McBroadcast = new Broadcast($"§ePCL CE 大厅{desc}", tcpPortForForward);
+        McBroadcast = TargetLobby.Type == LobbyType.Direct ? new Broadcast($"§ePCL CE 直连", tcpPortForForward) : new Broadcast($"§ePCL CE 大厅{desc}", tcpPortForForward);
         McForward.Start();
         McBroadcast.Start();
-        
+
         return 0;
     }
 

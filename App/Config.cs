@@ -412,6 +412,31 @@ public static partial class Config
         /// 启用 IPv6。
         /// </summary>
         [ConfigItem<bool>("LinkEnableIPv6", true)] public partial bool EnableIPv6 { get; set; }
+
+        /// <summary>
+        /// 直连模式 - 节点地址。
+        /// </summary>
+        [ConfigItem<string>("LinkDirectNodeAddress", "")] public partial string DirectNodeAddress { get; set; }
+
+        /// <summary>
+        /// 直连模式 - 网络名称。
+        /// </summary>
+        [ConfigItem<string>("LinkDirectNetworkName", "")] public partial string DirectNetworkName { get; set; }
+
+        /// <summary>
+        /// 直连模式 - 网络密钥。
+        /// </summary>
+        [ConfigItem<string>("LinkDirectNetworkSecret", "")] public partial string DirectNetworkSecret { get; set; }
+
+        /// <summary>
+        /// 直连模式 - 目标服务器 IP。
+        /// </summary>
+        [ConfigItem<string>("LinkDirectTargetIp", "")] public partial string DirectTargetIp { get; set; }
+
+        /// <summary>
+        /// 直连模式 - 目标端口。
+        /// </summary>
+        [ConfigItem<int>("LinkDirectTargetPort", 25565)] public partial int DirectTargetPort { get; set; }
     }
 
     /// <summary>
